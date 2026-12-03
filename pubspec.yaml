@@ -1,0 +1,36 @@
+name: e2e_flutter
+description: >-
+  Agentic end-to-end testing for Flutter apps on Android and iOS: an LLM agent
+  drives the app from natural-language goals. A Dart port of npm e2e.
+version: 0.1.0
+homepage: https://github.com/Harineko0/e2e_flutter
+repository: https://github.com/Harineko0/e2e_flutter
+issue_tracker: https://github.com/Harineko0/e2e_flutter/issues
+topics:
+  - testing
+  - integration-test
+  - e2e
+  - ai
+  - llm
+
+platforms:
+  android:
+  ios:
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_driver:
+    sdk: flutter
+  http: ^1.5.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

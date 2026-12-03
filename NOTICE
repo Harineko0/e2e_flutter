@@ -1,0 +1,18 @@
+e2e_flutter
+Copyright 2026 Harineko0
+
+This product is a Dart port of e2e (https://www.npmjs.com/package/e2e,
+https://github.com/e2e-inc/e2e), version 0.25.0, licensed under the Apache
+License, Version 2.0. The agent policy and prompt text in
+lib/src/agent/prompts.dart and lib/src/agent/step.dart, the observation
+format, the tool vocabulary, and the public API shape are derived from it.
+The code was rewritten in Dart for Flutter, with changes described in
+README.md under "Differences from e2e".
+
+The NOTICE of the original work follows.
+
+e2e
+Copyright 2026 TesterArmy, Inc.
+
+This product includes software developed at TesterArmy, Inc.
+(https://tester.army).
