@@ -1,48 +1,63 @@
+import 'package:e2e_example/main.dart' as app;
 import 'package:e2e_flutter/e2e_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 
 import 'e2e_config.dart';
 
 void main() {
-  useConfig(config);
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  describe('todos', () {
-    beforeEach((f) async {
-      await f.app.open();
-    });
-
-    test('adds and completes todos with locators', (f) async {
-      final Fixtures(:screen) = f;
+  group('todos', () {
+    // A plain integration test: the agent is not involved.
+    testWidgets('adds and completes todos with finders', (tester) async {
+      app.main();
+      await tester.pumpAndSettle();
       for (final title in ['Buy milk', 'Walk the dog']) {
-        await screen.getByLabel('New todo').fill(title);
-        await screen.getByRole('button', name: 'Add').tap();
+        await tester.enterText(find.byType(TextField), title);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+        await tester.pumpAndSettle();
       }
-      await screen.getByRole('checkbox', name: 'Buy milk').check();
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Buy milk'));
+      await tester.pumpAndSettle();
 
-      await expect(screen.getByRole('status')).toHaveText('1 remaining');
-      await screen.getByText('Done').tap();
-      await expect(screen.getByTestId('todo')).toHaveCount(1);
+      expect(find.text('1 remaining'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckboxListTile), findsOneWidget);
     });
 
-    test.skipIf(model == null)('the Done filter shows only completed todos', (
-      f,
-    ) async {
-      final Fixtures(:agent, :screen, :device) = f;
-      await agent.act('add todos "Buy milk" and "Walk the dog"');
-      await agent.act('complete "Buy milk"');
-      // On a phone the soft keyboard stays up after typing and can cover the
-      // list; a judgment only sees what is on screen.
-      await device.dismissKeyboard();
-      await agent.waitFor('"Buy milk" is completed and "Walk the dog" is open');
+    // The same flow, with the agent doing the steps a finder would have to spell out.
+    testWidgets(
+      'the Done filter shows only completed todos',
+      skip: model == null,
+      (tester) async {
+        app.main();
+        await tester.pumpAndSettle();
+        final agent = Agent(tester, e2e);
 
-      await screen.getByText('Done').tap();
+        await agent.act('add todos "Buy milk" and "Walk the dog"');
+        await agent.act('complete "Buy milk"');
+        // On a phone the soft keyboard stays up after typing and can cover the
+        // list; a judgment only sees what is on screen.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await agent.waitFor(
+          '"Buy milk" is completed and "Walk the dog" is open',
+        );
 
-      await expect(screen.getByTestId('todo')).toHaveCount(1);
-      await agent.assertThat('the only todo listed is "Buy milk"');
-      final data = await agent.extract(
-        'every todo title',
-        schema: z.object({'titles': z.array(z.string())}),
-      );
-      expect(data['titles']).toEqual(['Buy milk']);
-    });
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CheckboxListTile), findsOneWidget);
+        await agent.assertThat('the only todo listed is "Buy milk"');
+        final data = await agent.extract(
+          'every todo title',
+          schema: z.object({'titles': z.array(z.string())}),
+        );
+        expect(data['titles'], ['Buy milk']);
+      },
+    );
   });
 }

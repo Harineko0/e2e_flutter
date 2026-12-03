@@ -2,49 +2,40 @@
 
 A todo app (`lib/todo_app.dart`) with end-to-end tests in `integration_test/`:
 
-- `todo_e2e_test.dart`: a locator-only test, and an agent test that runs when a model key is set.
+- `todo_e2e_test.dart`: a plain `testWidgets` test with finders, and the same flow with agent steps, which runs
+  when a model key is set.
 - `offline_agent_test.dart`: the agent loop and the replay cache with a scripted model. It needs no API key.
 - `e2e_config.dart`: the config. It picks Gemini on Vertex AI, the Gemini API, or Claude, depending on which key you
   pass.
 
 ```dart
+import 'package:e2e_example/main.dart' as app;
 import 'package:e2e_flutter/e2e_flutter.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'e2e_config.dart';
 
 void main() {
-  useConfig(config);
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  describe('todos', () {
-    beforeEach((f) async {
-      await f.app.open();
-    });
+  testWidgets('the Done filter shows only completed todos', skip: model == null, (tester) async {
+    app.main();
+    await tester.pumpAndSettle();
+    final agent = Agent(tester, e2e);
 
-    test('adds and completes todos with locators', (f) async {
-      final Fixtures(:screen) = f;
-      for (final title in ['Buy milk', 'Walk the dog']) {
-        await screen.getByLabel('New todo').fill(title);
-        await screen.getByRole('button', name: 'Add').tap();
-      }
-      await screen.getByRole('checkbox', name: 'Buy milk').check();
+    await agent.act('add todos "Buy milk" and "Walk the dog"');
+    await agent.act('complete "Buy milk"');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await agent.waitFor('"Buy milk" is completed and "Walk the dog" is open');
 
-      await expect(screen.getByRole('status')).toHaveText('1 remaining');
-      await screen.getByText('Done').tap();
-      await expect(screen.getByTestId('todo')).toHaveCount(1);
-    });
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
 
-    test.skipIf(model == null)('the Done filter shows only completed todos', (f) async {
-      final Fixtures(:agent, :screen, :device) = f;
-      await agent.act('add todos "Buy milk" and "Walk the dog"');
-      await agent.act('complete "Buy milk"');
-      await device.dismissKeyboard();
-      await agent.waitFor('"Buy milk" is completed and "Walk the dog" is open');
-
-      await screen.getByText('Done').tap();
-
-      await expect(screen.getByTestId('todo')).toHaveCount(1);
-      await agent.assertThat('the only todo listed is "Buy milk"');
-    });
+    expect(find.byType(CheckboxListTile), findsOneWidget);
+    await agent.assertThat('the only todo listed is "Buy milk"');
   });
 }
 ```

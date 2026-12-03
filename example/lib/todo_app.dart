@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A small todo app the package's own tests drive.
 class TodoApp extends StatelessWidget {

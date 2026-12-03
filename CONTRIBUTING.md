@@ -36,8 +36,8 @@ flutter test
 ```
 
 `flutter test` runs the host tests in `test/`. They drive a sample app with the real engine and a scripted model, so
-they need no device and no API key. Add a host test with every change to the runner, the locators, `expect`, or the
-agent loop. `test/support/scripted_model.dart` makes a model whose replies a test writes.
+they need no device and no API key. Add a host test with every change to the agent loop, the engine,
+or the replay cache. `test/support/scripted_model.dart` makes a model whose replies a test writes.
 
 ## Device tests
 

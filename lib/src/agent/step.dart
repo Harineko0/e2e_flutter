@@ -13,7 +13,7 @@ import '../cache/recorder.dart';
 import '../engine/flutter_engine.dart';
 import '../engine/node.dart';
 import '../errors.dart';
-import '../locator/locator.dart';
+import 'scroll.dart';
 import '../locator/query.dart';
 import '../runner/attempt.dart';
 import '../schema.dart';
@@ -327,8 +327,9 @@ final class StepSession {
       attemptLabel: 'type #$id',
       action: 'type',
       run: () async {
-        if (!target.isTextField)
+        if (!target.isTextField) {
           throw AgentError(AgentErrorCode.actionFailed, '#$id is a ${target.role}, not a text field');
+        }
         final descriptor = _describe(target);
         await engine.fill(pointOf(target), value);
         return RecordedAction(
@@ -482,11 +483,12 @@ final class StepSession {
         },
       );
     }
-    if (id == null)
+    if (id == null) {
       throw AgentError(
         AgentErrorCode.actionFailed,
         'scroll_to takes a listed node id as target, a text to reach, or both',
       );
+    }
     final target = await node(id);
     return perform(
       done: 'Scrolled into view #$id.',
@@ -495,8 +497,9 @@ final class StepSession {
       expectChange: false,
       run: () async {
         final descriptor = _describe(target);
-        if (target.visible)
+        if (target.visible) {
           return RecordedAction(name: 'scrollTo', target: descriptor, summary: 'scroll to $descriptor');
+        }
         if (target.actions.contains('showOnScreen')) {
           await engine.performAction(target, SemanticsAction.showOnScreen);
         } else {
@@ -985,17 +988,19 @@ final class StepSession {
           transcript: transcript.toString(),
         );
       }
-      if (failedStreak == 3)
+      if (failedStreak == 3) {
         _notice(messages, '[loop] Three actions in a row failed. Read the results, change approach, or conclude.');
+      }
       if (failedStreak >= 5) {
         _notice(messages, '[loop] Five actions in a row failed. Conclude with complete_step now.');
         forceVerdict = true;
       }
-      if (repeats == 2)
+      if (repeats == 2) {
         _notice(
           messages,
           '[loop] You sent the same call three times in a row. It will not change the outcome: try something else or conclude.',
         );
+      }
       if (lookStreak == 12) _notice(messages, '[loop] Twelve looks in a row. Act or conclude.');
       if (lookStreak >= 20) forceVerdict = true;
     }
@@ -1012,8 +1017,8 @@ final class StepSession {
 
   static String _cut(String text, int max) => text.length > max ? '${text.substring(0, max)}…' : text;
 
-  /// One model call within the step's deadline, with one retry for a
-  /// transient provider failure.
+  /// One model call within the step's deadline, retried on a transient
+  /// provider failure.
   Future<ModelResponse> callModel(LanguageModel model, ModelRequest request) async {
     for (var tryCount = 0; ; tryCount++) {
       final left = remaining;
@@ -1037,16 +1042,18 @@ final class StepSession {
         if (error.refused) throw AgentError(AgentErrorCode.modelRefused, error.message, cause: error);
         if (error.overflow) throw AgentError(AgentErrorCode.contextOverflow, error.message, cause: error);
         final transient = error.status == null || error.status == 429 || error.status! >= 500;
-        // A rate limit or a provider hiccup is retried twice, 2 s then 4 s later.
+        // A rate limit or a provider hiccup is retried up to three times,
+        // 2, 4, then 8 s later, while the step deadline allows.
         final backoff = Duration(seconds: 2 << tryCount);
         if (transient &&
-            tryCount < 2 &&
+            tryCount < 3 &&
             modelCalls < maxModelCalls &&
             remaining > backoff + const Duration(seconds: 3)) {
-          if (e2eDebug)
+          if (e2eDebug) {
             debugPrint(
               '[e2e]     model $model failed (${error.status ?? 'network'}); retrying in ${backoff.inSeconds}s',
             );
+          }
           await engine.runAsync(() => Future<void>.delayed(backoff));
           continue;
         }

@@ -9,6 +9,9 @@
 // writes the recording to .e2e/cache/entries.json; the next build replays it.
 import 'package:e2e_example/todo_app.dart';
 import 'package:e2e_flutter/e2e_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 
 import 'scripted_model.dart';
 
@@ -40,46 +43,35 @@ final judge = ScriptedModel(
   }),
 );
 
-void main() {
-  useConfig(
-    defineConfig(
-      E2EConfig(
-        targets: [
-          Target(
-            app: TargetApp(
-              builder: () => const TodoApp(),
-              bundleId: 'dev.e2e.e2eExample',
-            ),
-          ),
-        ],
-        agents: {'default': AgentConfig(model: model, judge: judge)},
-        cache: CacheConfig(
-          mode: CacheMode.readWrite,
-          store: defaultStore ? null : MemoryCacheStore(),
-        ),
-      ),
-    ),
-  );
+final e2e = E2EConfig(
+  identity: 'dev.e2e.e2eExample',
+  agents: {'default': AgentConfig(model: model, judge: judge)},
+  cache: CacheConfig(
+    mode: CacheMode.readWrite,
+    store: defaultStore ? null : MemoryCacheStore(),
+  ),
+);
 
-  test('agent acts, judges, and replays on a device', (f) async {
-    final Fixtures(:app, :agent, :screen) = f;
-    await app.open();
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('agent acts, judges, and replays on a device', (tester) async {
+    await tester.pumpWidget(const TodoApp());
+    final agent = Agent(tester, e2e);
     final first = await agent.act('add the todo "Buy milk"');
-    if (!defaultStore) expect(first.modelCalls).toBe(1);
+    if (!defaultStore) expect(first.modelCalls, 1);
     await agent.assertThat('a todo "Buy milk" is listed');
-    await expect(screen.getByRole('checkbox', name: 'Buy milk')).toBeVisible();
-    final shot = await app.screenshot('after-add');
-    expect(shot).toMatch(RegExp(r'\.png$'));
-    expect(await screen.tree()).toContain('checkbox "Buy milk"');
+    expect(find.widgetWithText(CheckboxListTile, 'Buy milk'), findsOneWidget);
+    expect(await agent.tree(), contains('checkbox "Buy milk"'));
   });
 
-  test('the recording replays without the model', (f) async {
-    final Fixtures(:app, :agent, :screen) = f;
-    await app.open();
+  testWidgets('the recording replays without the model', (tester) async {
+    await tester.pumpWidget(const TodoApp());
+    final agent = Agent(tester, e2e);
     final calls = model.requests.length;
     final replay = await agent.act('add the todo "Buy milk"');
-    expect(replay.cache?.status).toBe('hit');
-    expect(model.requests.length).toBe(calls);
-    await expect(screen.getByRole('checkbox', name: 'Buy milk')).toBeVisible();
+    expect(replay.cache?.status, 'hit');
+    expect(model.requests.length, calls);
+    expect(find.widgetWithText(CheckboxListTile, 'Buy milk'), findsOneWidget);
   });
 }

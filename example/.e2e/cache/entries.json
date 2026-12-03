@@ -1,1 +1,72 @@
-{}
+{
+  "0e3da440dfde7477444d2c17dfde7477": {
+    "version": 1,
+    "instruction": "complete \"Buy milk\"",
+    "startLocation": "dev.e2e.e2eExample / Todos",
+    "endLocation": "dev.e2e.e2eExample / Todos",
+    "summary": "Completed \"Buy milk\" by checking its checkbox. The remaining count is now \"1 remaining\".",
+    "recordedAt": "2026-12-03T11:50:54.727051Z",
+    "actions": [
+      {
+        "name": "check",
+        "target": {
+          "role": "checkbox",
+          "name": "Buy milk",
+          "text": "Buy milk",
+          "testId": "todo"
+        },
+        "checked": true,
+        "summary": "check checkbox \"Buy milk\" testid=\"todo\""
+      }
+    ]
+  },
+  "d2f58dcddf405535fb24366cdf405535": {
+    "version": 1,
+    "instruction": "add todos \"Buy milk\" and \"Walk the dog\"",
+    "startLocation": "dev.e2e.e2eExample / Todos",
+    "endLocation": "dev.e2e.e2eExample / Todos",
+    "summary": "Added todos \"Buy milk\" and \"Walk the dog\". Both are now visible in the list, and the remaining count shows \"2 remaining\".",
+    "recordedAt": "2026-12-03T11:50:50.736703Z",
+    "actions": [
+      {
+        "name": "type",
+        "target": {
+          "role": "textbox",
+          "name": "New todo",
+          "testId": "new-todo"
+        },
+        "value": "Buy milk",
+        "summary": "type into textbox \"New todo\" testid=\"new-todo\""
+      },
+      {
+        "name": "tap",
+        "target": {
+          "role": "button",
+          "name": "Add",
+          "text": "Add"
+        },
+        "summary": "tap button \"Add\""
+      },
+      {
+        "name": "type",
+        "target": {
+          "role": "textbox",
+          "name": "New todo",
+          "testId": "new-todo",
+          "placeholder": "What needs doing?"
+        },
+        "value": "Walk the dog",
+        "summary": "type into textbox \"New todo\" testid=\"new-todo\""
+      },
+      {
+        "name": "tap",
+        "target": {
+          "role": "button",
+          "name": "Add",
+          "text": "Add"
+        },
+        "summary": "tap button \"Add\""
+      }
+    ]
+  }
+}

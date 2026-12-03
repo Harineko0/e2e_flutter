@@ -24,34 +24,14 @@ enum ScrollDirection { up, down, left, right }
 /// Fling strength of a swipe.
 enum Momentum { none, slow, fast }
 
-/// How the app under test is started inside the test process.
-final class AppLauncher {
-  const AppLauncher({this.builder, this.main, this.clearState});
-
-  /// Builds the app's root widget: `() => const MyApp()`.
-  final Widget Function()? builder;
-
-  /// Or the app's `main`, which calls `runApp` itself.
-  final FutureOr<void> Function()? main;
-
-  /// Clears persisted state (preferences, databases, keychain) before a fresh launch.
-  final FutureOr<void> Function()? clearState;
-}
-
 class FlutterEngine {
-  FlutterEngine(this.tester, {required this.launcher, this.bundleId, this.settleTimeout = const Duration(seconds: 3)});
+  FlutterEngine(this.tester, {this.bundleId, this.settleTimeout = const Duration(seconds: 3)});
 
   final WidgetTester tester;
-  final AppLauncher launcher;
   final String? bundleId;
 
   /// The longest an action waits for the screen to stop changing.
   final Duration settleTimeout;
-
-  bool _open = false;
-  int _launches = 0;
-
-  bool get isOpen => _open;
 
   TestWidgetsFlutterBinding get binding => tester.binding;
 
@@ -116,39 +96,13 @@ class FlutterEngine {
     }
   }
 
-  // ------------------------------------------------------------ lifecycle
-
-  /// Launches the app fresh: a new widget tree, state reset.
-  Future<void> launch({bool clearState = false}) async {
-    if (clearState) await launcher.clearState?.call();
-    if (_launches > 0) {
-      // Unmount the previous tree so no State survives into the new launch.
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-    }
-    _launches += 1;
-    if (launcher.builder != null) {
-      await tester.pumpWidget(KeyedSubtree(key: ValueKey('e2e-launch-$_launches'), child: launcher.builder!()));
-    } else if (launcher.main != null) {
-      await launcher.main!();
-    } else {
-      throw TestError(TestErrorCode.invalidConfig, 'the target app declares neither builder nor main');
-    }
-    _open = true;
-    await settle(timeout: const Duration(seconds: 10));
-  }
-
   void requireOpen() {
-    if (!_open) throw AgentError(AgentErrorCode.appNotOpen, 'the app is not open: call app.open() first');
-  }
-
-  /// Opens a deep link (or a route path) in the running app.
-  Future<void> openLink(String link) async {
-    requireOpen();
-    await _navigationMessage(
-      MethodCall('pushRouteInformation', {'location': Uri.parse(link).toString(), 'state': null}),
-    );
-    await settle();
+    if (binding.rootElement == null) {
+      throw AgentError(
+        AgentErrorCode.appNotOpen,
+        'no app on screen: start it first (tester.pumpWidget(MyApp()) or app.main())',
+      );
+    }
   }
 
   /// The in-app back: the route's back button, else the system back.
@@ -259,8 +213,9 @@ class FlutterEngine {
 
     final children = <SemanticNode>[];
     root.visitChildren((child) {
-      if (!child.isMergedIntoParent)
+      if (!child.isMergedIntoParent) {
         children.addAll(convert(child, base * (root.transform ?? Matrix4.identity()), parentHidden: false));
+      }
       return true;
     });
     final tree = SemanticNode(id: 'n${root.id}', role: 'application', name: bundleId, rect: screen, children: children);
@@ -719,27 +674,5 @@ class FlutterEngine {
   Future<void> unfocus() async {
     FocusManager.instance.primaryFocus?.unfocus();
     await settle();
-  }
-
-  // ---------------------------------------------------------- device
-
-  void setAppearance(Brightness brightness) {
-    binding.platformDispatcher.platformBrightnessTestValue = brightness;
-  }
-
-  void setTextScale(double factor) {
-    binding.platformDispatcher.textScaleFactorTestValue = factor;
-  }
-
-  void setLocale(Locale locale) {
-    binding.platformDispatcher.localeTestValue = locale;
-    binding.platformDispatcher.localesTestValue = [locale];
-  }
-
-  void resetDeviceSettings() {
-    binding.platformDispatcher.clearPlatformBrightnessTestValue();
-    binding.platformDispatcher.clearTextScaleFactorTestValue();
-    binding.platformDispatcher.clearLocaleTestValue();
-    binding.platformDispatcher.clearLocalesTestValue();
   }
 }

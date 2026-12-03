@@ -1,5 +1,5 @@
 /// Errors thrown by e2e: [AgentError] for a failed or blocked step, and
-/// [TestError] for everything the runner itself refuses.
+/// [TestError] for a bad argument or config.
 library;
 
 /// The codes an [AgentError] carries. They match the npm package's
@@ -98,7 +98,7 @@ abstract final class AgentErrorCode {
 /// The status a step ended with.
 enum StepVerdictStatus { passed, failed, blocked }
 
-/// A failed or blocked agent, locator, or assertion step.
+/// A failed or blocked agent step.
 class AgentError implements Exception {
   AgentError(this.code, this.message, {this.status, this.details, this.cause});
 
@@ -109,7 +109,7 @@ class AgentError implements Exception {
   /// `failed` or `blocked` when a verdict ended the step.
   final StepVerdictStatus? status;
 
-  /// Extra lines for the report: the locator, the last screen, the transcript.
+  /// Extra lines for the report: the last screen, the transcript.
   final String? details;
   final Object? cause;
 
@@ -127,15 +127,11 @@ bool isAgentError(Object? error, [String? code]) => error is AgentError && (code
 abstract final class TestErrorCode {
   static const invalidArgument = 'INVALID_ARGUMENT';
   static const invalidConfig = 'INVALID_CONFIG';
-  static const collectionError = 'COLLECTION_ERROR';
   static const unsupportedCapability = 'UNSUPPORTED_CAPABILITY';
-  static const unexpectedPass = 'UNEXPECTED_PASS';
-  static const stepNotAwaited = 'STEP_NOT_AWAITED';
-  static const testTimeout = 'TEST_TIMEOUT';
   static const engineFailure = 'ENGINE_FAILURE';
 }
 
-/// An error of the runner itself: a bad argument, config, or capability.
+/// A bad argument, config, or capability.
 class TestError implements Exception {
   TestError(this.code, this.message);
 
@@ -144,14 +140,4 @@ class TestError implements Exception {
 
   @override
   String toString() => 'TestError [$code]: $message';
-}
-
-/// Thrown by `test.skip()` inside a running test; the runner reports it as skipped.
-class TestSkipped implements Exception {
-  TestSkipped(this.reason, {this.fixme = false});
-  final String? reason;
-  final bool fixme;
-
-  @override
-  String toString() => 'skipped${reason == null ? '' : ': $reason'}';
 }

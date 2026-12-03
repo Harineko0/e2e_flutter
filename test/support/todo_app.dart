@@ -1,3 +1,6 @@
+// material.dart is deprecated on newer Flutter in favor of package:material_ui; the
+// package supports Flutter 3.35, where material_ui is not available.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// A small todo app the package's own tests drive.

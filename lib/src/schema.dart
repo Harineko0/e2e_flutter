@@ -290,8 +290,9 @@ final class ArraySchema<T> extends Schema<List<T>> {
   SchemaResult<List<T>> validateAt(Object? value, List<Object> path) {
     if (value is! List) return SchemaFailure([SchemaIssue('expected array, received ${_typeName(value)}', path)]);
     final issues = <SchemaIssue>[];
-    if (minItems != null && value.length < minItems!)
+    if (minItems != null && value.length < minItems!) {
       issues.add(SchemaIssue('expected at least $minItems items', path));
+    }
     if (maxItems != null && value.length > maxItems!) issues.add(SchemaIssue('expected at most $maxItems items', path));
     final out = <T>[];
     for (var i = 0; i < value.length; i++) {

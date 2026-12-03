@@ -189,8 +189,9 @@ final class FilterExpression extends LocatorExpression {
 /// `first()`, `last()`, `nth(i)`.
 final class IndexExpression extends LocatorExpression {
   IndexExpression(this.source, this.index) {
-    if (index < -1)
+    if (index < -1) {
       throw TestError(TestErrorCode.invalidArgument, 'nth() index must be a nonnegative integer, got $index');
+    }
   }
 
   final LocatorExpression source;

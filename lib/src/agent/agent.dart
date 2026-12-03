@@ -1,14 +1,19 @@
-/// The `agent` fixture: goals (`act`) and judgments (`assertThat`,
-/// `waitFor`, `extract`).
+/// The agent: goals (`act`) and judgments (`assertThat`, `waitFor`,
+/// `extract`) inside a flutter_test `testWidgets`.
 library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+
 import '../cache/recorder.dart';
+import '../cache/store.dart';
+import '../engine/flutter_engine.dart';
 import '../config.dart';
 import '../engine/node.dart';
 import '../errors.dart';
-import '../locator/locator.dart' show pollDelay;
+import 'scroll.dart' show pollDelay;
 import '../runner/attempt.dart';
 import '../schema.dart';
 import '../secrets.dart';
@@ -44,16 +49,67 @@ final class ActResult {
 /// (`true`), or the screenshot alone (`'only'`).
 typedef VisionMode = Object;
 
-/// The `agent` fixture. Acquiring it without a configured model is
-/// `MODEL_UNAVAILABLE`.
+/// An LLM agent that drives the app a [WidgetTester] pumped: the npm
+/// package's `agent` fixture, bound to one `testWidgets` body.
+///
+/// ```dart
+/// testWidgets('adds a todo', (tester) async {
+///   await tester.pumpWidget(const TodoApp());
+///   final agent = Agent(tester, e2e);
+///   await agent.act('add the todo "Buy milk"');
+///   expect(find.text('Buy milk'), findsOneWidget);
+/// });
+/// ```
+///
+/// [name] picks the `agents` entry (`default` unless set); [context] adds
+/// test-specific context to the entry's. A call without a configured model
+/// is `MODEL_UNAVAILABLE`.
 final class Agent {
-  Agent(this._attempt, this._config, this.name);
+  factory Agent(WidgetTester tester, E2EConfig config, {String name = 'default', String? context}) {
+    config.validate();
+    installSecretVault(SecretVault(secrets: config.secrets, credentials: config.credentials));
+    final engine = FlutterEngine(tester, bundleId: config.identity);
+    final attempt = Attempt(
+      engine: engine,
+      config: config,
+      titlePath: [tester.testDescription],
+      cache: _cacheSession(config, engine.platform),
+    );
+    registerAttempt(attempt);
+    addTearDown(engine.dispose);
+    return Agent._(attempt, config, name, context);
+  }
+
+  Agent._(this._attempt, this._config, this.name, this._extraContext);
 
   final Attempt _attempt;
   final E2EConfig _config;
+  final String? _extraContext;
 
   /// The `agents` entry this agent runs with.
   final String name;
+
+  /// The steps this agent took, as the report records them.
+  List<StepRecord> get steps => List.unmodifiable(_attempt.steps);
+
+  /// The screen as the agent reads it: one node per line, secrets redacted.
+  Future<String> tree() async {
+    final observation = await _attempt.engine.observe();
+    return renderObservation(observation, _attempt.vault, maxBytes: 1 << 20).text;
+  }
+
+  static CacheStore? _defaultStore;
+
+  static CacheSession _cacheSession(E2EConfig config, String platform) {
+    if (config.cacheMode == CacheMode.off) return CacheSession.off();
+    final store = config.cache.store ?? (_defaultStore ??= defaultCacheStore());
+    return CacheSession(
+      store: store,
+      mode: config.cacheMode,
+      strict: config.cache.strict || const bool.fromEnvironment('E2E_STRICT_CACHE'),
+      identity: '${config.identity ?? 'app'}|$platform',
+    );
+  }
 
   /// Summaries of the act steps that passed in this attempt.
   final List<String> _ledger = [];
@@ -81,7 +137,7 @@ final class Agent {
   }
 
   String? _context(AgentConfig entry) {
-    final parts = [?entry.context, ?_attempt.agentContext].where((c) => c.trim().isNotEmpty).toList();
+    final parts = [?entry.context, ?_extraContext].where((c) => c.trim().isNotEmpty).toList();
     return parts.isEmpty ? null : parts.join('\n\n');
   }
 
@@ -123,7 +179,7 @@ final class Agent {
         attempt: _attempt,
         kind: StepKind.act,
         instruction: instruction,
-        deadline: _attempt.engine.now().add(_attempt.bounded(timeout ?? _config.timeout)),
+        deadline: _attempt.engine.now().add(timeout ?? _config.actTimeout),
         maxSteps: steps,
         maxModelCalls: calls,
         maxObservationBytes: entry.maxObservationBytes,
@@ -144,6 +200,7 @@ final class Agent {
           record.data.addAll({'cache': 'hit', 'actions': session.actions, 'modelCalls': 0});
           _ledger.add('$instruction — ${entryFound.summary}');
           cache.stage(key, entryFound);
+          await _commit(quiet: true);
           return ActResult(
             summary: entryFound.summary,
             modelCalls: 0,
@@ -182,6 +239,7 @@ final class Agent {
               ),
             );
           }
+          await _commit();
           return ActResult(
             summary: outcome.summary,
             modelCalls: session.modelCalls,
@@ -208,6 +266,12 @@ final class Agent {
           );
       }
     });
+  }
+
+  /// Writes what a passing step recorded, or the stale entry it replaced.
+  Future<void> _commit({bool quiet = false}) async {
+    final written = await _attempt.engine.runAsync(_attempt.cache.commit);
+    if (written > 0 && !quiet) debugPrint('[e2e] cache: recorded $written step(s)');
   }
 
   Future<LoopOutcome> _runActLoop(

@@ -1,4 +1,9 @@
 import 'package:e2e_flutter/e2e_flutter.dart';
+// material.dart is deprecated on newer Flutter in favor of package:material_ui; the
+// package supports Flutter 3.35, where material_ui is not available.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'support/scripted_model.dart';
 import 'support/todo_app.dart';
@@ -22,61 +27,81 @@ final actModel = ScriptedModel(addTodo);
 final scripted = SwitchModel();
 final store = MemoryCacheStore();
 
-void main() {
-  useConfig(
-    defineConfig(
-      E2EConfig(
-        targets: [
-          Target(
-            app: TargetApp(builder: () => const TodoApp(), bundleId: 'com.example.todos'),
-          ),
-        ],
-        agents: {
-          'default': AgentConfig(model: actModel, context: 'The app is a todo list.'),
-          'scripted': AgentConfig(model: scripted),
-          'holds': AgentConfig(model: ScriptedModel(judge('holds'))),
-          'fails': AgentConfig(model: ScriptedModel(judge('fails'))),
-          'inconclusive': AgentConfig(model: ScriptedModel(judge('inconclusive'))),
-        },
-        cache: CacheConfig(mode: CacheMode.readWrite, store: store),
-        secrets: {'apiKey': 'sk-test-123456'},
-      ),
-    ),
-  );
+final e2e = E2EConfig(
+  agents: {
+    'default': AgentConfig(model: actModel, context: 'The app is a todo list.'),
+    'scripted': AgentConfig(model: scripted),
+    'holds': AgentConfig(model: ScriptedModel(judge('holds'))),
+    'fails': AgentConfig(model: ScriptedModel(judge('fails'))),
+    'inconclusive': AgentConfig(model: ScriptedModel(judge('inconclusive'))),
+  },
+  cache: CacheConfig(mode: CacheMode.readWrite, store: store),
+  secrets: {'apiKey': 'sk-test-123456'},
+  identity: 'com.example.todos',
+);
 
-  describe('agent.act', () {
-    test('drives the app to the goal and records it', (f) async {
-      final Fixtures(:app, :agent, :screen) = f;
-      await app.open();
+/// Adds [titles] the way any widget test does: no agent involved.
+Future<void> addTodos(WidgetTester tester, List<String> titles) async {
+  for (final title in titles) {
+    await tester.enterText(find.byType(TextField), title);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<Object?> errorOf(Future<void> Function() body) async {
+  try {
+    await body();
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+void main() {
+  group('agent.act', () {
+    testWidgets('drives the app to the goal and records it', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      final agent = Agent(tester, e2e);
       final calls = actModel.requests.length;
       final result = await agent.act('add the todo "Buy milk"');
-      expect(result.actions).toBe(2);
-      expect(result.modelCalls).toBe(1);
-      expect(result.cache?.status).toBe('recorded');
-      expect(actModel.requests.length).toBe(calls + 1);
-      await expect(screen.getByRole('checkbox', name: 'Buy milk')).toBeVisible();
+      expect(result.actions, 2);
+      expect(result.modelCalls, 1);
+      expect(result.cache?.status, 'recorded');
+      expect(actModel.requests.length, calls + 1);
+      expect(find.widgetWithText(CheckboxListTile, 'Buy milk'), findsOneWidget);
 
       final opening = transcriptOf(actModel.requests.last);
-      expect(opening).toContain('Execute this test step: add the todo "Buy milk"');
-      expect(opening).toContain('Test: agent.act > drives the app to the goal and records it');
-      expect(actModel.requests.last.system).toContain('<project-context>\nThe app is a todo list.');
+      expect(opening, contains('Execute this test step: add the todo "Buy milk"'));
+      expect(opening, contains('Test: drives the app to the goal and records it'));
+      expect(actModel.requests.last.system, contains('<project-context>\nThe app is a todo list.'));
+      expect(store.entries, hasLength(1));
     });
 
-    test('replays the recording with no model call', (f) async {
-      final Fixtures(:app, :agent, :screen) = f;
-      expect(store.entries.length).toBe(1);
-      await app.open();
+    testWidgets('replays the recording with no model call', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      final agent = Agent(tester, e2e);
       final calls = actModel.requests.length;
       final result = await agent.act('add the todo "Buy milk"');
-      expect(result.modelCalls).toBe(0);
-      expect(result.cache?.status).toBe('hit');
-      expect(actModel.requests.length).toBe(calls);
-      await expect(screen.getByRole('checkbox', name: 'Buy milk')).toBeVisible();
+      expect(result.modelCalls, 0);
+      expect(result.cache?.status, 'hit');
+      expect(actModel.requests.length, calls);
+      expect(find.widgetWithText(CheckboxListTile, 'Buy milk'), findsOneWidget);
     });
 
-    test('a failed verdict throws with its code', agent: 'scripted', (f) async {
-      await f.app.open();
-      final model = ScriptedModel(
+    testWidgets('mixes with flutter_test actions in one test', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      await addTodos(tester, ['Walk the dog']);
+      final agent = Agent(tester, e2e, context: 'One todo already exists.');
+      await agent.act('add the todo "Feed the cat"');
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      expect(find.text('2 remaining'), findsOneWidget);
+      expect(actModel.requests.last.system, contains('One todo already exists.'));
+    });
+
+    testWidgets('a failed verdict throws with its code', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      scripted.current = ScriptedModel(
         (_, _) => tools([
           call('complete_step', {
             'status': 'failed',
@@ -85,93 +110,85 @@ void main() {
           }),
         ]),
       );
-      scripted.current = model;
-      final agent = f.agent;
-      Object? error;
-      try {
-        await agent.act('upgrade to the Pro plan');
-      } catch (e) {
-        error = e;
-      }
-      expect(isAgentError(error, AgentErrorCode.assertionFailed)).toBe(true);
-      expect((error as AgentError).status).toBe(StepVerdictStatus.failed);
+      final agent = Agent(tester, e2e, name: 'scripted');
+      final error = await errorOf(() => agent.act('upgrade to the Pro plan'));
+      expect(isAgentError(error, AgentErrorCode.assertionFailed), isTrue);
+      expect((error! as AgentError).status, StepVerdictStatus.failed);
+      expect(agent.steps.single.status, 'failed');
     });
 
-    test('a step that never concludes runs out of budget', agent: 'scripted', (f) async {
-      await f.app.open();
+    testWidgets('a step that never concludes runs out of budget', (tester) async {
+      await tester.pumpWidget(const TodoApp());
       final model = ScriptedModel((_, _) => tools([call('observe', {})]));
       scripted.current = model;
-      final agent = f.agent;
-      Object? error;
-      try {
-        await agent.act('wait for nothing', maxModelCalls: 3);
-      } catch (e) {
-        error = e;
-      }
-      expect((error as AgentError).code).toBe(AgentErrorCode.stepBudgetExhausted);
-      expect(model.requests.length).toBe(3);
-      expect(model.requests.last.toolChoice.toolName).toBe('complete_step');
+      final agent = Agent(tester, e2e, name: 'scripted');
+      final error = await errorOf(() => agent.act('wait for nothing', maxModelCalls: 3));
+      expect((error! as AgentError).code, AgentErrorCode.stepBudgetExhausted);
+      expect(model.requests.length, 3);
+      expect(model.requests.last.toolChoice.toolName, 'complete_step');
     });
 
-    test('a secret param is filled by name, never shown', agent: 'scripted', (f) async {
-      await f.app.open();
+    testWidgets('a secret param is filled by name, never shown', (tester) async {
+      await tester.pumpWidget(const TodoApp());
       final model = ScriptedModel((request, n) {
         final text = transcriptOf(request);
+        expect(text, isNot(contains('sk-test-123456')));
         if (n == 1) {
-          expect(text).toContain('Secrets to fill with type_secret, by name: "apiKey"');
-          expect(text).not.toContain('sk-test-123456');
+          expect(text, contains('Secrets to fill with type_secret, by name: "apiKey"'));
           return tools([
             call('type_secret', {'target': nodeId(text, 'textbox'), 'name': 'apiKey'}),
           ]);
         }
-        expect(text).not.toContain('sk-test-123456');
-        expect(text).toContain('<secret:apiKey>');
+        expect(text, contains('<secret:apiKey>'));
         return tools([
           call('complete_step', {'status': 'passed', 'summary': 'Filled the key.'}),
         ]);
       });
       scripted.current = model;
-      final agent = f.agent;
+      final agent = Agent(tester, e2e, name: 'scripted');
       await agent.act('enter the API key {key}', params: {'key': secrets.get('apiKey')});
-      expect(model.requests.length).toBe(2);
+      expect(model.requests.length, 2);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'sk-test-123456');
+      final tree = await agent.tree();
+      expect(tree, contains('<secret:apiKey>'));
+      expect(tree, isNot(contains('sk-test-123456')));
+    });
+
+    testWidgets('no configured agent is MODEL_UNAVAILABLE', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      final error = await errorOf(() => Agent(tester, e2e, name: 'missing').act('do something'));
+      expect((error! as AgentError).code, AgentErrorCode.modelUnavailable);
     });
   });
 
-  describe('judgments', () {
-    test('assertThat holds, fails, and is inconclusive', (f) async {
-      final Fixtures(:app, :agent) = f;
-      await app.open();
-      await agent.assertThat('the list is empty', agent: 'holds');
+  group('judgments', () {
+    testWidgets('assertThat holds, fails, and is inconclusive', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      await Agent(tester, e2e, name: 'holds').assertThat('the list is empty');
       for (final (name, code) in [
         ('fails', AgentErrorCode.assertionFailed),
         ('inconclusive', AgentErrorCode.assertionInconclusive),
       ]) {
-        Object? error;
-        try {
-          await agent.assertThat('the list is empty', agent: name);
-        } catch (e) {
-          error = e;
-        }
-        expect((error as AgentError).code).toBe(code);
+        final error = await errorOf(() => Agent(tester, e2e).assertThat('the list is empty', agent: name));
+        expect((error! as AgentError).code, code);
       }
     });
 
-    test('assertThat repairs a malformed answer once', agent: 'scripted', (f) async {
-      await f.app.open();
+    testWidgets('assertThat repairs a malformed answer once', (tester) async {
+      await tester.pumpWidget(const TodoApp());
       final model = ScriptedModel(
         (_, n) => n == 1
             ? const ModelResponse(text: 'yes it holds')
             : json({'protocolVersion': 'agent-judgment-2', 'explanation': 'empty', 'verdict': 'holds'}),
       );
       scripted.current = model;
-      await f.agent.assertThat('the list is empty');
-      expect(model.requests.length).toBe(2);
-      expect(transcriptOf(model.requests.last)).toContain('<previous-attempt-rejected>');
+      await Agent(tester, e2e, name: 'scripted').assertThat('the list is empty');
+      expect(model.requests.length, 2);
+      expect(transcriptOf(model.requests.last), contains('<previous-attempt-rejected>'));
     });
 
-    test('waitFor judges only when the screen changes', agent: 'scripted', (f) async {
-      final Fixtures(:app, :screen) = f;
-      await app.open();
+    testWidgets('waitFor judges only when the screen changes', (tester) async {
+      await tester.pumpWidget(const TodoApp());
       final model = ScriptedModel((request, _) {
         final saving = transcriptOf(request).contains('Saving…');
         return json({
@@ -180,55 +197,52 @@ void main() {
           'verdict': saving ? 'fails' : 'holds',
         });
       });
-      await screen.getByRole('button', name: 'Save').tap();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      expect(find.text('Saving…'), findsOneWidget);
       scripted.current = model;
-      await f.agent.waitFor(
-        'the save finished',
-        interval: const Duration(milliseconds: 200),
-        timeout: const Duration(seconds: 10),
-      );
-      expect(model.requests.length).toBeLessThanOrEqual(3);
+      await Agent(
+        tester,
+        e2e,
+        name: 'scripted',
+      ).waitFor('the save finished', interval: const Duration(milliseconds: 200), timeout: const Duration(seconds: 10));
+      expect(model.requests.length, lessThanOrEqualTo(3));
+      expect(find.text('Saving…'), findsNothing);
     });
 
-    test('extract returns schema-valid data', agent: 'scripted', (f) async {
-      final Fixtures(:app, :screen) = f;
-      await app.open();
-      for (final title in ['Buy milk', 'Walk the dog']) {
-        await screen.getByLabel('New todo').fill(title);
-        await screen.getByRole('button', name: 'Add').tap();
-      }
-      final model = ScriptedModel((request, _) {
-        final text = transcriptOf(request);
-        final titles = RegExp(r'checkbox "([^"]+)"').allMatches(text).map((m) => m.group(1)).toList();
+    testWidgets('extract returns schema-valid data', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      await addTodos(tester, ['Buy milk', 'Walk the dog']);
+      scripted.current = ScriptedModel((request, _) {
+        final titles = RegExp(r'checkbox "([^"]+)"').allMatches(transcriptOf(request)).map((m) => m.group(1)).toList();
         return json({
           'found': true,
           'value': {'titles': titles},
           'missing': null,
         });
       });
-      scripted.current = model;
-      final data = await f.agent.extract('every todo title', schema: z.object({'titles': z.array(z.string())}));
-      expect(data['titles']).toEqual(['Buy milk', 'Walk the dog']);
+      final data = await Agent(
+        tester,
+        e2e,
+        name: 'scripted',
+      ).extract('every todo title', schema: z.object({'titles': z.array(z.string())}));
+      expect(data['titles'], ['Buy milk', 'Walk the dog']);
     });
 
-    test('extract reports missing data as inconclusive', agent: 'scripted', (f) async {
-      await f.app.open();
-      final model = ScriptedModel((_, _) => json({'found': false, 'value': null, 'missing': 'no prices on screen'}));
-      Object? error;
-      scripted.current = model;
-      try {
-        await f.agent.extract('the price', schema: z.number());
-      } catch (e) {
-        error = e;
-      }
-      expect((error as AgentError).code).toBe(AgentErrorCode.assertionInconclusive);
-      expect(error.message).toContain('no prices on screen');
+    testWidgets('extract reports missing data as inconclusive', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      scripted.current = ScriptedModel(
+        (_, _) => json({'found': false, 'value': null, 'missing': 'no prices on screen'}),
+      );
+      final error = await errorOf(() => Agent(tester, e2e, name: 'scripted').extract('the price', schema: z.number()));
+      expect((error! as AgentError).code, AgentErrorCode.assertionInconclusive);
+      expect(error.toString(), contains('no prices on screen'));
     });
 
-    test('an exploring assertion scrolls with read-only tools', agent: 'scripted', (f) async {
-      await f.app.open();
+    testWidgets('an exploring assertion scrolls with read-only tools', (tester) async {
+      await tester.pumpWidget(const TodoApp());
       final model = ScriptedModel((request, n) {
-        expect(request.tools.map((t) => t.name)).not.toContain('tap');
+        expect(request.tools.map((t) => t.name), isNot(contains('tap')));
         return n == 1
             ? tools([
                 call('scroll', {'direction': 'down'}),
@@ -238,19 +252,26 @@ void main() {
               ]);
       });
       scripted.current = model;
-      await f.agent.assertThat('the list is empty', explore: true);
-      expect(model.requests.length).toBe(2);
+      await Agent(tester, e2e, name: 'scripted').assertThat('the list is empty', explore: true);
+      expect(model.requests.length, 2);
+    });
+  });
+
+  group('the screen as the agent reads it', () {
+    testWidgets('lists roles, names, and test ids', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      final tree = await Agent(tester, e2e).tree();
+      expect(tree, contains('textbox "New todo"'));
+      expect(tree, contains('testid="new-todo"'));
+      expect(tree, matches(RegExp(r'#n\d+ button "Add"')));
     });
 
-    test('no configured agent is MODEL_UNAVAILABLE', (f) async {
-      await f.app.open();
-      Object? error;
-      try {
-        await f.agent.act('do something', agent: 'missing');
-      } catch (e) {
-        error = e;
-      }
-      expect((error as AgentError).code).toBe(AgentErrorCode.modelUnavailable);
+    testWidgets('follows navigation the test did itself', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      await tester.tap(find.byTooltip('About'));
+      await tester.pumpAndSettle();
+      final tree = await Agent(tester, e2e).tree();
+      expect(tree, contains('Version 1.2.3'));
     });
   });
 }
