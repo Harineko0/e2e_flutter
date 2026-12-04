@@ -89,6 +89,21 @@ void main() {
       expect(find.widgetWithText(CheckboxListTile, 'Buy milk'), findsOneWidget);
     });
 
+    testWidgets('step reports include time spent waiting for the model', (tester) async {
+      await tester.pumpWidget(const TodoApp());
+      const responseDelay = Duration(milliseconds: 500);
+      final agent = Agent(
+        tester,
+        E2EConfig(
+          agents: {'default': AgentConfig(model: _DelayedModel(responseDelay))},
+          cache: const CacheConfig(mode: CacheMode.off),
+        ),
+      );
+
+      await agent.assertThat('the list is empty');
+      expect(agent.steps.single.duration, greaterThanOrEqualTo(responseDelay));
+    });
+
     testWidgets('mixes with flutter_test actions in one test', (tester) async {
       await tester.pumpWidget(const TodoApp());
       await addTodos(tester, ['Walk the dog']);
@@ -274,4 +289,22 @@ void main() {
       expect(tree, contains('Version 1.2.3'));
     });
   });
+}
+
+class _DelayedModel extends LanguageModel {
+  _DelayedModel(this.delay);
+
+  final Duration delay;
+
+  @override
+  String get modelId => 'delayed';
+
+  @override
+  String get provider => 'scripted';
+
+  @override
+  Future<ModelResponse> generate(ModelRequest request) async {
+    await Future<void>.delayed(delay);
+    return judge('holds')(request, 0);
+  }
 }

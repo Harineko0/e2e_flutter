@@ -54,7 +54,8 @@ final class Attempt {
 
   /// Runs one step: records it, prints it, and reports it.
   Future<T> step<T>(String kind, String title, Future<T> Function(StepRecord record) body) async {
-    final record = StepRecord(kind, title, engine.now());
+    final record = StepRecord(kind, title, DateTime.now());
+    final stopwatch = Stopwatch()..start();
     steps.add(record);
     try {
       final value = await body(record);
@@ -67,7 +68,7 @@ final class Attempt {
       record.error = vault.redact(error.toString());
       rethrow;
     } finally {
-      record.duration = engine.now().difference(record.startedAt);
+      record.duration = stopwatch.elapsed;
       _print(record);
       _report(this);
     }
