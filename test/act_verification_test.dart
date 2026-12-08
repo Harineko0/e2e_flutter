@@ -165,32 +165,35 @@ void main() {
     expect(fixture.store.mutations, 1);
   });
 
-  testWidgets('verification cannot outlast the step timeout', (tester) async {
+  testWidgets('work before verification returns a future counts toward the step timeout', (tester) async {
     final fixture = _Fixture(tester);
     await fixture.open();
     final entered = Completer<void>();
     final pending = Completer<bool>();
     final agent = fixture.agent(model: _tapModel(_header));
+    const timeout = Duration(seconds: 4);
+    final deadline = tester.binding.clock.now().add(timeout);
     final result = expectLater(
       () => agent.act(
         _goal,
-        timeout: const Duration(seconds: 4),
-        verify: () {
+        timeout: timeout,
+        verify: () => tester.pump(const Duration(seconds: 1)).then((_) {
           entered.complete();
           return pending.future;
-        },
+        }),
       ),
       throwsA(_error(AgentErrorCode.stepTimeout)),
     );
 
     await entered.future;
-    await tester.pump(const Duration(seconds: 5));
-    await result;
+    await tester.pump(deadline.difference(tester.binding.clock.now()) + const Duration(milliseconds: 1));
+    final statusAtDeadline = agent.steps.single.status;
     pending.complete(true);
+    await result;
     await tester.pump();
 
     expect(fixture.pressed, [_header]);
-    expect(agent.steps.single.status, 'failed');
+    expect(statusAtDeadline, 'failed');
     expect(fixture.store.mutations, 0);
   });
 }

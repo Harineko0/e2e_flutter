@@ -300,9 +300,9 @@ final class Agent {
   Future<bool> _verifyAct(StepSession session, FutureOr<bool> Function() verify) async {
     Never timedOut() => throw AgentError(AgentErrorCode.stepTimeout, 'the step timed out during verification');
 
-    final remaining = session.remaining;
-    if (remaining == Duration.zero) timedOut();
-    final verified = await Future<bool>.sync(verify).timeout(remaining, onTimeout: timedOut);
+    if (session.timedOut) timedOut();
+    final verification = Future<bool>.sync(verify);
+    final verified = await verification.timeout(session.remaining, onTimeout: timedOut);
     if (session.timedOut) timedOut();
     return verified;
   }
