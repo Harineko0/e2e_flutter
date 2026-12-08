@@ -2,6 +2,7 @@
 /// `extract`) inside a flutter_test `testWidgets`.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -160,6 +161,16 @@ final class Agent {
 
   /// Plans and performs the actions one goal needs; resolves with what the
   /// step did, throws an [AgentError] when the goal fails or is blocked.
+  ///
+  /// Supply [verify] to check the app state or evidence collected by
+  /// [onBeforeAction] and [onAction]. The callback runs once after a passing
+  /// model or executor verdict, or after a complete replay, before the step
+  /// can pass or update the cache. Use it to inspect the step's effects.
+  /// Returning false throws `ASSERTION_FAILED` for a live verdict or
+  /// `REPLAY_STALE` for a complete replay, with no model fallback. Exceptions
+  /// from [verify] propagate. Verification uses the remaining step timeout.
+  /// A callback already running may continue after the timeout. Actions
+  /// already performed stay applied.
   Future<ActResult> act(
     String instruction, {
     Map<String, Object?>? params,
@@ -168,6 +179,7 @@ final class Agent {
     int? maxModelCalls,
     ActionHook? onAction,
     BeforeActionHook? onBeforeAction,
+    FutureOr<bool> Function()? verify,
     String? agent,
   }) {
     _checkInstruction(instruction, 'agent.act');
@@ -197,6 +209,15 @@ final class Agent {
       if (entryFound != null) {
         final replay = await _replay(session, entryFound, start);
         if (replay.complete) {
+          if (verify != null) {
+            record.data.addAll({'actions': session.actions, 'modelCalls': 0});
+            if (!await _verifyAct(session, verify)) {
+              throw AgentError(
+                AgentErrorCode.replayStale,
+                'the completed replay did not satisfy the step verification',
+              );
+            }
+          }
           record.data.addAll({'cache': 'hit', 'actions': session.actions, 'modelCalls': 0});
           _ledger.add('$instruction — ${entryFound.summary}');
           cache.stage(key, entryFound);
@@ -214,7 +235,7 @@ final class Agent {
             'the recording of "$instruction" no longer replays: ${replay.reason}',
           );
         }
-        cache.markStale(key);
+        if (verify == null) cache.markStale(key);
         handoff = replay.notice;
         info = StepCacheInfo(key: key, status: 'partial', replayedActions: replay.replayed, reason: replay.reason);
       }
@@ -225,6 +246,14 @@ final class Agent {
       record.data.addAll({'modelCalls': session.modelCalls, 'actions': session.actions, 'cache': ?info?.status});
       switch (outcome.status) {
         case StepVerdictStatus.passed:
+          if (verify != null && !await _verifyAct(session, verify)) {
+            throw AgentError(
+              AgentErrorCode.assertionFailed,
+              'the completed actions did not satisfy the step verification',
+              status: StepVerdictStatus.failed,
+            );
+          }
+          if (verify != null && entryFound != null) cache.markStale(key);
           _ledger.add('$instruction — ${outcome.summary}');
           if (session.recordable && session.recorded.isNotEmpty) {
             cache.stage(
@@ -266,6 +295,16 @@ final class Agent {
           );
       }
     });
+  }
+
+  Future<bool> _verifyAct(StepSession session, FutureOr<bool> Function() verify) async {
+    Never timedOut() => throw AgentError(AgentErrorCode.stepTimeout, 'the step timed out during verification');
+
+    final remaining = session.remaining;
+    if (remaining == Duration.zero) timedOut();
+    final verified = await Future<bool>.sync(verify).timeout(remaining, onTimeout: timedOut);
+    if (session.timedOut) timedOut();
+    return verified;
   }
 
   /// Writes what a passing step recorded, or the stale entry it replaced.
