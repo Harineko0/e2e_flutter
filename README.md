@@ -72,7 +72,7 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
-  e2e_flutter: ^0.1.0
+  e2e_flutter: ^0.2.0
 
 flutter:
   assets:
@@ -179,6 +179,23 @@ await agent.act('set the seats to {seats}', params: {'seats': 3});
 expect(find.text('3 seats'), findsOneWidget);
 ```
 
+Use `verify` when a Flutter check should decide whether the step can pass and be cached:
+
+```dart
+await agent.act(
+  'set the seats to {seats}',
+  params: {'seats': 3},
+  verify: () => find.text('3 seats').evaluate().length == 1,
+);
+```
+
+The callback can be synchronous or asynchronous and uses the remaining step timeout. If the exact control
+matters, also verify the operation using evidence collected with `onBeforeAction` and `onAction`.
+Returning false throws `ASSERTION_FAILED` after a model or executor verdict and `REPLAY_STALE` after a
+complete replay. A completed replay rejected by the callback ends without model fallback. The check runs
+before recording or reporting a cache hit. Existing entries keep their keys and are checked at replay time.
+Actions already performed stay applied.
+
 Values that change every run go in `unique()`, so the cache can still replay the step. Secrets go in as handles.
 The model sees only a secret's name, and the agent fills in the value:
 
@@ -265,6 +282,7 @@ stopped. With `strict`, the step fails with `REPLAY_STALE` instead.
   other apps, the home screen.
 - Screen recording is not supported. Screenshots and vision input are.
 - `agent.assert` is `agent.assertThat`. Options objects are named arguments.
+- `agent.act(..., verify: ...)` can require a Flutter check before the step passes or updates the cache.
 
 Not ported: the CLI (`init`, `doctor`, `explore`, `bug-bash`), the MCP server, the web and desktop engines, the
 reporters, telemetry, and OAuth subscription login.

@@ -2,7 +2,7 @@ name: e2e_flutter
 description: >-
   An LLM agent for your Flutter integration tests on Android and iOS: it drives
   the app from natural-language goals inside testWidgets. A Dart port of npm e2e.
-version: 0.1.0
+version: 0.2.0
 homepage: https://github.com/Harineko0/e2e_flutter
 repository: https://github.com/Harineko0/e2e_flutter
 issue_tracker: https://github.com/Harineko0/e2e_flutter/issues

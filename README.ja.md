@@ -66,7 +66,7 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
-  e2e_flutter: ^0.1.0
+  e2e_flutter: ^0.2.0
 
 flutter:
   assets:
@@ -172,6 +172,20 @@ await agent.act('set the seats to {seats}', params: {'seats': 3});
 expect(find.text('3 seats'), findsOneWidget);
 ```
 
+ステップの成功とキャッシュ保存を Flutter 側で検証するには、`verify` を渡します。
+
+```dart
+await agent.act(
+  'set the seats to {seats}',
+  params: {'seats': 3},
+  verify: () => find.text('3 seats').evaluate().length == 1,
+);
+```
+
+同期・非同期のコールバックを渡せます。検証にはステップの残り時間を使います。特定のボタンへの操作が条件なら、`onBeforeAction` と `onAction` で集めた証跡も確認してください。
+`false` を返すと、モデルまたは executor の成功判定後は `ASSERTION_FAILED`、再生完了後は `REPLAY_STALE` になります。再生完了後に検証が失敗すると、その時点でステップが終了します。
+検証は記録の保存やキャッシュヒットの報告より先に実行されます。既存のキャッシュキーは引き続き利用でき、再生時に現在の検証が適用されます。実行済みの操作はアプリに反映されたままです。
+
 実行ごとに変わる値は `unique()` に包むと、キャッシュがそのステップを再生できます。
 シークレットはハンドルとして渡します。モデルが見るのは名前だけで、値はエージェントが入力します。
 
@@ -252,6 +266,7 @@ expect(find.byType(HomePage), findsOneWidget);
 - エージェントはアプリと同じプロセスで動くので、アプリの外（システムダイアログ、権限ダイアログ、他のアプリ、ホーム画面）は操作できません。
 - 画面録画には対応していません。スクリーンショットとビジョン入力には対応しています。
 - `agent.assert` は `agent.assertThat` です。オプションのオブジェクトは名前付き引数になります。
+- `agent.act(..., verify: ...)` を使うと、成功判定やキャッシュ更新の前に Flutter 側の検証を行えます。
 
 移植していないもの: CLI（`init`、`doctor`、`explore`、`bug-bash`）、MCP サーバー、Web とデスクトップのエンジン、レポーター、テレメトリ、OAuth サブスクリプションログイン。
 

@@ -1,3 +1,11 @@
+## 0.2.0
+
+- Add optional `Agent.act(verify: ...)` so tests can check the actions taken or the resulting app state
+  before accepting a model verdict, an executor verdict, or a complete replay.
+- Rejected verification fails the step without writing a recording or reporting a cache hit. An existing
+  recording keeps its cache key and goes through the current verification on replay.
+- Step reports measure elapsed wall time, including time spent waiting for the model.
+
 ## 0.1.0
 
 First release: a Dart port of the `agent` of the npm package [`e2e`](https://www.npmjs.com/package/e2e) 0.25.0,
